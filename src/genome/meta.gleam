@@ -41,42 +41,63 @@ pub fn main() {
   |> glint.with_name("genome/meta")
   |> glint.add(at: ["new"], do: new())
   |> glint.add(at: ["run"], do: run())
+  |> glint.add(at: ["add"], do: add())
   |> glint.path_help([], "Create or manage this project's genome metapackage")
   |> glint.pretty_help(glint.default_pretty_help())
   |> glint.run(args)
 }
 
-fn run() -> glint.Command(_) {
+fn with_project_root(run fun: fn(String) -> Nil) -> Nil {
+  case project_root() {
+    Error(Nil) ->
+      io.println_error("genome/meta: couldn't find project directory")
+    Ok(project_root) -> fun(project_root)
+  }
+}
+
+fn with_metapackage(run fun: fn(String) -> Nil) -> Nil {
+  with_project_root(fn(project_root) {
+    case simplifile.is_file(project_root <> "/meta/gleam.toml") {
+      Error(e) -> simplifile.describe_error(e) |> io.println_error
+      Ok(False) ->
+        io.println_error(
+          "genome/meta: directory "
+          <> project_root
+          <> "/meta does not exist or is missing a gleam.toml\n\n"
+          <> "hint: run `gleam run -m genome/meta new` to create a new metapackage for your project",
+        )
+      Ok(True) -> fun(project_root <> "/meta")
+    }
+  })
+}
+
+fn add() -> glint.Command(Nil) {
+  use <- glint.command_help("Add dependencies to this project's metapackage")
+  use _, args, _ <- glint.command()
+  use metapackage_root <- with_metapackage()
+
+  let result =
+    shellout.command(
+      run: "gleam",
+      with: ["add", ..args],
+      in: metapackage_root,
+      opt: [shellout.LetBeStderr],
+    )
+    |> snag.map_error(shellout_error_to_string)
+
+  case result {
+    Error(e) -> snag.pretty_print(e) |> io.println_error
+    Ok(_) -> Nil
+  }
+}
+
+fn run() -> glint.Command(Nil) {
   use <- glint.command_help("Run this project's metapackage")
   use _, args, _ <- glint.command()
+  use metapackage_root <- with_metapackage()
 
-  case project_root() {
-    Error(_) ->
-      io.println_error(
-        "unable to create metapackage: couldn't find project directory",
-      )
-
-    Ok(project_root) -> run_metapackage(project_root, args)
-  }
-}
-
-fn run_metapackage(project_root: String, args: List(String)) -> Nil {
-  case simplifile.is_file(project_root <> "/meta/gleam.toml") {
-    Error(e) -> simplifile.describe_error(e) |> io.println_error
-    Ok(False) ->
-      io.println_error(
-        "directory "
-        <> project_root
-        <> "/meta does not exist or is missing a gleam.toml\n\n"
-        <> "hint: run `gleam run -m genome/meta new` to create a new metapackage for your project",
-      )
-    Ok(True) -> run_metapackage_unchecked(project_root, args)
-  }
-}
-
-fn run_metapackage_unchecked(project_root: String, args: List(String)) -> Nil {
   io.println_error(
-    colours.fgnavy("--------- " <> project_root <> "/meta")
+    colours.fgnavy("--------- " <> metapackage_root)
     |> colours.italic,
   )
 
@@ -84,7 +105,7 @@ fn run_metapackage_unchecked(project_root: String, args: List(String)) -> Nil {
     shellout.command(
       run: "gleam",
       with: ["run", "--", ..args],
-      in: project_root <> "/meta",
+      in: metapackage_root,
       opt: [shellout.LetBeStderr],
     )
     |> snag.map_error(shellout_error_to_string)
@@ -106,23 +127,15 @@ fn run_metapackage_unchecked(project_root: String, args: List(String)) -> Nil {
   }
 }
 
-fn new() -> glint.Command(_) {
+fn new() -> glint.Command(Nil) {
   use <- glint.command_help("Create a new metapackage in this project")
   use _, _args, _ <- glint.command()
+  use project_root <- with_project_root()
 
-  case project_root() {
-    Error(_) ->
-      io.println_error(
-        "unable to create metapackage: couldn't find project directory",
-      )
-    Ok(project_root) ->
-      case create_metapackage(project_root) {
-        Error(e) -> snag.pretty_print(e) |> io.println_error
-        Ok(_) -> io.println("created new metapackage in ./meta")
-      }
+  case create_metapackage(project_root) {
+    Error(e) -> snag.pretty_print(e) |> io.println_error
+    Ok(_) -> io.println("created new metapackage in ./meta")
   }
-
-  Nil
 }
 
 fn create_metapackage(project_root: String) -> Result(Nil, Snag) {
