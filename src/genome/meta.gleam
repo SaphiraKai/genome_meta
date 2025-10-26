@@ -13,6 +13,24 @@ import shellout
 import simplifile
 import snag.{type Snag}
 
+const hello_world = "import gleam/io
+
+pub fn main() -> Nil {
+  let code =
+    \"import gleam/io
+
+pub fn main() -> Nil {
+  io.println(\\\"Hello from meta!\\\")
+}\"
+
+  io.println(code)
+}
+"
+
+@external(erlang, "genome_meta_ffi", "is_terminal")
+@external(javascript, "./genome_meta_ffi.mjs", "is_terminal")
+fn is_terminal() -> Result(Bool, Nil)
+
 pub fn main() {
   let args = case argv.load().arguments {
     [] -> ["--help"]
@@ -73,6 +91,11 @@ fn run_metapackage_unchecked(project_root: String, args: List(String)) -> Nil {
 
   case result {
     Ok(output) -> {
+      case is_terminal() {
+        Ok(True) -> Nil
+        _ -> io.print(output)
+      }
+
       let code = contour.to_ansi(output)
       let header = colours.fgnavy("generated output:\n```\n")
       let footer = colours.fgnavy("```\n")
@@ -101,20 +124,6 @@ fn new() -> glint.Command(_) {
 
   Nil
 }
-
-const hello_world = "import gleam/io
-
-pub fn main() -> Nil {
-  let code =
-    \"import gleam/io
-
-pub fn main() -> Nil {
-  io.println(\\\"Hello from meta!\\\")
-}\"
-
-  io.println(code)
-}
-"
 
 fn create_metapackage(project_root: String) -> Result(Nil, Snag) {
   use _ <- result.try(
